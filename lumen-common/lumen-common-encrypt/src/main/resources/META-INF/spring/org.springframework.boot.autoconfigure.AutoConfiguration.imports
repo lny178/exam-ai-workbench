@@ -1,0 +1,3 @@
+com.lumen.common.encrypt.config.EncryptorAutoConfiguration
+com.lumen.common.encrypt.config.ApiDecryptAutoConfiguration
+

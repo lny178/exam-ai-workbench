@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <parent>
+        <artifactId>lumen</artifactId>
+        <groupId>com.lumen</groupId>
+        <version>${revision}</version>
+    </parent>
+    <modelVersion>4.0.0</modelVersion>
+
+    <modules>
+        <module>lumen-common-bom</module>
+        <module>lumen-common-chat</module>
+        <module>lumen-common-social</module>
+        <module>lumen-common-core</module>
+        <module>lumen-common-doc</module>
+        <module>lumen-common-excel</module>
+        <module>lumen-common-idempotent</module>
+        <module>lumen-common-job</module>
+        <module>lumen-common-log</module>
+        <module>lumen-common-mail</module>
+        <module>lumen-common-mybatis</module>
+        <module>lumen-common-oss</module>
+        <module>lumen-common-ratelimiter</module>
+        <module>lumen-common-redis</module>
+        <module>lumen-common-satoken</module>
+        <module>lumen-common-security</module>
+        <module>lumen-common-sms</module>
+        <module>lumen-common-web</module>
+        <module>lumen-common-translation</module>
+        <module>lumen-common-sensitive</module>
+        <module>lumen-common-json</module>
+        <module>lumen-common-encrypt</module>
+        <module>lumen-common-tenant</module>
+        <module>lumen-common-websocket</module>
+        <module>lumen-common-sse</module>
+        <module>lumen-common-trace</module>
+    </modules>
+
+    <artifactId>lumen-common</artifactId>
+    <packaging>pom</packaging>
+
+    <description>
+        common 通用模块
+    </description>
+
+    <build>
+        <outputDirectory>${project.basedir}/target/classes</outputDirectory>
+    </build>
+
+</project>

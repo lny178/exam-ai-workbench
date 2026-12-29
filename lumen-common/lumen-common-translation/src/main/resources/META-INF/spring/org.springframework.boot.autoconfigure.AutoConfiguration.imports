@@ -1,0 +1,6 @@
+com.lumen.common.translation.config.TranslationConfig
+com.lumen.common.translation.core.impl.DeptNameTranslationImpl
+com.lumen.common.translation.core.impl.DictTypeTranslationImpl
+com.lumen.common.translation.core.impl.OssUrlTranslationImpl
+com.lumen.common.translation.core.impl.UserNameTranslationImpl
+com.lumen.common.translation.core.impl.NicknameTranslationImpl

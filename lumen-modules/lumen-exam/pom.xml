@@ -1,0 +1,160 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <parent>
+        <artifactId>lumen-modules</artifactId>
+        <groupId>com.lumen</groupId>
+        <version>${revision}</version>
+    </parent>
+    <modelVersion>4.0.0</modelVersion>
+
+    <artifactId>lumen-exam</artifactId>
+    <name>lumen-exam</name>
+    <description>高考真题题库模块：迁移自 ai-code-helper 的确定性解析、混合检索与 PDF 题图内核</description>
+
+    <properties>
+        <!-- 本地 BGE 向量模型包版本：官方最新独立发布为 1.1.0-beta7，实测可在 langchain4j-core 1.17.2 下运行 -->
+        <bge.version>1.1.0-beta7</bge.version>
+        <pdfbox.version>3.0.5</pdfbox.version>
+        <!-- 测试用真题 PDF 目录：默认相对路径，本机/CI 各自按需用 -Dexam.paper-root=绝对路径 覆盖，
+             不再把某台开发机的 D:/... 绝对路径写进构建配置 -->
+        <exam.paper-root>doc/北京高考真题PDF</exam.paper-root>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <!-- 题库读写直接使用 JdbcTemplate：SQL 透明、不触发平台多租户/逻辑删除插件对题库表的误拼 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-jdbc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+        </dependency>
+        <!-- 会话记忆与限流计数走 Redis（平台已装配 Redisson / RedisTemplate） -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-redis</artifactId>
+        </dependency>
+        <!-- 错题本需要按"账号"归属（不能按令牌摘要，否则重新登录就换了一个人），取 Sa-Token 登录 ID -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-satoken</artifactId>
+        </dependency>
+        <!-- 新业务表（错题本）走 MyBatis-Plus；题库查询保持 JdbcTemplate，避免多租户/逻辑删除插件误拼题库表 -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-mybatis</artifactId>
+        </dependency>
+
+        <!-- 原卷 PDF 解析与页面渲染 -->
+        <dependency>
+            <groupId>org.apache.pdfbox</groupId>
+            <artifactId>pdfbox</artifactId>
+            <version>${pdfbox.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>commons-logging</groupId>
+                    <artifactId>commons-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <!-- LangChain4j 统一对齐平台 1.17.2；不引任何 langchain4j-*-spring-boot-starter，避免与平台自动装配冲突 -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j</artifactId>
+            <version>${langchain4j.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-core</artifactId>
+            <version>${langchain4j.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-open-ai</artifactId>
+            <version>${langchain4j.version}</version>
+        </dependency>
+
+        <!-- 本地中文向量模型（离线、零 API Key、零 token 成本）。
+             显式锁定 langchain4j-core 为平台版本并排除旧版 core 传递依赖，避免把 1.17.2 降级到 1.1.0 -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-embeddings-bge-small-zh-v15-q</artifactId>
+            <version>${bge.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>dev.langchain4j</groupId>
+                    <artifactId>langchain4j-embeddings</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-embeddings</artifactId>
+            <version>${bge.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>dev.langchain4j</groupId>
+                    <artifactId>langchain4j-core</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>ai.djl</groupId>
+            <artifactId>api</artifactId>
+            <version>0.31.1</version>
+        </dependency>
+        <dependency>
+            <groupId>ai.djl.huggingface</groupId>
+            <artifactId>tokenizers</artifactId>
+            <version>0.31.1</version>
+        </dependency>
+        <dependency>
+            <groupId>com.microsoft.onnxruntime</groupId>
+            <artifactId>onnxruntime</artifactId>
+            <version>1.20.0</version>
+        </dependency>
+
+        <!-- 会话记忆与限流使用的本地有界缓存（版本由 Spring Boot BOM 统一管理） -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <!-- 父 pom 默认只跑 @Tag("dev") 测试；本模块测试不加 Tag，覆盖 configuration 确保全部执行 -->
+                <configuration combine.self="override">
+                    <argLine>-javaagent:${project.build.directory}/jacoco-agent.jar=destfile=${project.build.directory}/jacoco.exec -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -Dstderr.encoding=UTF-8</argLine>
+                    <excludedGroups>exclude</excludedGroups>
+                    <systemPropertyVariables>
+                        <exam.paper-root>${exam.paper-root}</exam.paper-root>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

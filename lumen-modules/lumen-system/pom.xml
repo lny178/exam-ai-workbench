@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <parent>
+        <groupId>com.lumen</groupId>
+        <artifactId>lumen-modules</artifactId>
+        <version>${revision}</version>
+    </parent>
+    <modelVersion>4.0.0</modelVersion>
+
+    <artifactId>lumen-system</artifactId>
+
+    <description>
+        system系统模块
+    </description>
+
+    <dependencies>
+        <!-- 通用工具-->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-core</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-doc</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-mybatis</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-translation</artifactId>
+        </dependency>
+
+        <!-- OSS功能模块 -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-oss</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-log</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-trace</artifactId>
+        </dependency>
+
+        <!-- excel-->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-excel</artifactId>
+        </dependency>
+
+        <!-- SMS功能模块 -->
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-sms</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-tenant</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-security</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-web</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-idempotent</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-sensitive</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-encrypt</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-websocket</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-sse</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.lumen</groupId>
+            <artifactId>lumen-common-social</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+    </dependencies>
+
+</project>
