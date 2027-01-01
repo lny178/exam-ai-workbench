@@ -1,0 +1,125 @@
+/* =============================================================================
+   Lumen 设计令牌
+   -----------------------------------------------------------------------------
+   全站视觉的唯一来源：颜色、字体、圆角、阴影、动效都从这里取。
+   组件里只引用变量、不写死色值，换肤时只需改这一个文件。
+   ========================================================================== */
+
+:root {
+  /* ---------- 品牌 ---------- */
+  --lm-primary: #1F6FEB;          /* 主交互色：墨蓝，用于主按钮、链接、选中态 */
+  --lm-primary-hover: #1A5FCC;
+  --lm-primary-pressed: #174FAB;
+  --lm-primary-soft: #E8F0FD;     /* 主色浅底，用于选中行背景 */
+
+  --lm-accent: #FF7A1A;           /* 强调色：橙，只给“当前/进行中”这类关键位置 */
+  --lm-accent-soft: #FFF2E8;
+
+  /* ---------- 中性色阶：深 -> 浅 ---------- */
+  --lm-ink-900: #0B0B0F;          /* 标题 */
+  --lm-ink-800: #16181D;
+  --lm-ink-700: #24272E;          /* 正文 */
+  --lm-ink-600: #3D424C;
+  --lm-ink-500: #5C626E;          /* 次要文字 */
+  --lm-ink-400: #858C98;          /* 占位符 */
+  --lm-ink-300: #B4BAC4;          /* 禁用 */
+  --lm-ink-200: #DDE1E7;          /* 分隔线 */
+  --lm-ink-100: #EEF0F3;
+  --lm-ink-50: #F7F8FA;           /* 页面底色 */
+
+  /* ---------- 表面与描边 ---------- */
+  --lm-bg: #F7F8FA;
+  --lm-surface: #FFFFFF;
+  --lm-border: #E3E6EB;
+  --lm-border-strong: #D0D5DC;
+
+  /* ---------- 圆角：只用 4 / 6 / 10，避免大圆角带来的“模板感” ---------- */
+  --lm-radius-xs: 4px;
+  --lm-radius: 6px;
+  --lm-radius-lg: 10px;
+
+  /* ---------- 阴影：优先用 1px 描边分层，阴影只给浮层 ---------- */
+  --lm-shadow-sm: 0 1px 2px rgba(11, 11, 15, 0.04);
+  --lm-shadow-md: 0 8px 24px -8px rgba(11, 11, 15, 0.14), 0 0 0 1px rgba(11, 11, 15, 0.04);
+
+  /* ---------- 字体 ---------- */
+  --lm-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+                  'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --lm-font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+
+  /* ---------- 动效：短、快，不做弹跳 ---------- */
+  --lm-ease: cubic-bezier(0.2, 0, 0.2, 1);
+  --lm-duration: 160ms;
+
+  /* ---------- 布局 ---------- */
+  --lm-header-height: 56px;
+  --lm-sidebar-width: 260px;
+}
+
+/* =============================================================================
+   Element Plus 变量映射
+   组件库的配色全部由上面的令牌推导，保证只有一套色系。
+   ========================================================================== */
+:root {
+  --el-color-primary: var(--lm-primary);
+  --el-color-primary-light-3: #629AF1;
+  --el-color-primary-light-5: #8FB7F5;
+  --el-color-primary-light-7: #BBD3F9;
+  --el-color-primary-light-8: #D2E2FB;
+  --el-color-primary-light-9: #E8F0FD;
+  --el-color-primary-dark-2: #1959BC;
+
+  --el-text-color-primary: var(--lm-ink-900);
+  --el-text-color-regular: var(--lm-ink-700);
+  --el-text-color-secondary: var(--lm-ink-500);
+  --el-text-color-placeholder: var(--lm-ink-400);
+  --el-text-color-disabled: var(--lm-ink-300);
+
+  --el-border-color: var(--lm-border);
+  --el-border-color-light: var(--lm-ink-100);
+  --el-border-color-lighter: var(--lm-ink-100);
+  --el-border-color-extra-light: var(--lm-ink-50);
+  --el-border-color-dark: var(--lm-border-strong);
+
+  --el-bg-color: var(--lm-surface);
+  --el-bg-color-page: var(--lm-bg);
+  --el-bg-color-overlay: var(--lm-surface);
+
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+
+  --el-font-family: var(--lm-font-sans);
+  --el-box-shadow-light: var(--lm-shadow-sm);
+  --el-box-shadow: var(--lm-shadow-md);
+}
+
+/* =============================================================================
+   基础排版
+   ========================================================================== */
+body {
+  font-family: var(--lm-font-sans);
+  color: var(--lm-ink-700);
+  background: var(--lm-bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: 0.005em;
+}
+
+::selection {
+  background: var(--lm-primary-soft);
+  color: var(--lm-ink-900);
+}
+
+/* 细滚动条：不抢视觉，悬停才加深 */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--lm-ink-200);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--lm-ink-300);
+  background-clip: content-box;
+}

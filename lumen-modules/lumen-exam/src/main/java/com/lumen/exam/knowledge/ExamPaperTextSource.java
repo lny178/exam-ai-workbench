@@ -28,8 +28,25 @@ public interface ExamPaperTextSource {
     /** 从 classpath:docs 读取内置 md（打进 jar 也能读，不依赖服务器工作目录） */
     @Component
     class ClasspathMd implements ExamPaperTextSource {
+        /** classpath 资源运行期不会变，读一次常驻；否则每查一次解析都要把所有 md 全量重读一遍 */
+        private volatile Map<String, String> cached;
+
         @Override
         public Map<String, String> loadTexts() {
+            Map<String, String> local = cached;
+            if (local == null) {
+                synchronized (this) {
+                    local = cached;
+                    if (local == null) {
+                        local = readAll();
+                        cached = local;
+                    }
+                }
+            }
+            return local;
+        }
+
+        private Map<String, String> readAll() {
             Map<String, String> map = new TreeMap<>();
             try {
                 Resource[] resources = new PathMatchingResourcePatternResolver().getResources("classpath*:docs/**/*.md");

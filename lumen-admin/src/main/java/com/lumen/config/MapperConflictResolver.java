@@ -14,7 +14,7 @@ import org.springframework.context.annotation.Configuration;
  * 解决 MapStruct Plus 生成的 mapper 冲突问题
  *
  */
-@Configuration
+@Configuration(proxyBeanMethods = false)
 public class MapperConflictResolver implements BeanDefinitionRegistryPostProcessor {
 
     private static final Logger log = LoggerFactory.getLogger(MapperConflictResolver.class);

@@ -30,7 +30,14 @@ public class ExamQuizService {
     private static final int MIN_YEAR = 2017;
     private static final int MAX_YEAR = 2026;
     private static final int DEFAULT_COUNT = 10;
-    private static final int MAX_COUNT = 20;
+    /**
+     * 单次组卷的题量上限。
+     *
+     * <p>以前卡在 20，前端那个「全部 177 题」的档位点下去也只给 20 道，
+     * 看起来就像题库里只有这么点题。现在按实际可选量放开，
+     * 学科十年合计最多一百多道，200 足够覆盖，也挡一下恶意大请求。</p>
+     */
+    private static final int MAX_COUNT = 200;
     /** 单次组卷从库里随机取样的候选行数上下限（只用于内存校验，不等于出题数） */
     private static final int MIN_CANDIDATES = 200;
     private static final int MAX_CANDIDATES = 800;
@@ -46,10 +53,18 @@ public class ExamQuizService {
     private static final Pattern ANSWER_DIVIDER = Pattern.compile("(?:试题答案|参考答案|答案与解析)");
     private static final Pattern NUM_HEAD = Pattern.compile(
             "^\\s*(\\d{1,2})\\s*[.．、]?\\s*(?:【答案】|【分析】|【详解】|【解答】)");
+    /** 另一种解题排版：解析正文前单独一行写「【3题详解】」「【12题解析】」，题号在线括号里 */
+    private static final Pattern BRACKET_HEAD = Pattern.compile(
+            "^\\s*【\\s*(\\d{1,2})\\s*题\\s*(?:详解|解析|分析|解答|点评)\\s*】");
     private static final Pattern SECTION_HEAD = Pattern.compile("^\\s*[一二三四五六七八九十]\\s*[、.．]");
     private static final Pattern CENTRAL_ANSWER = Pattern.compile("^\\s*【答案】\\s*\\d+\\s*[.．]");
     private static final Pattern TAG = Pattern.compile("【(?:答案|分析|详解|解答|点评)】");
     private static final Pattern CONCLUDE = Pattern.compile("故选[:：]?\\s*([A-D])");
+    /** 解析末段里明确点出正确项的说法（2026 数学第 9 题写的是「故B正确，A，C，D均错误」） */
+    private static final Pattern CONCLUDE_STRONG = Pattern.compile(
+            "(?:故选|应选|答案为|答案是|答案】)\\s*[:：]?\\s*([A-D])(?![A-Za-z])");
+    private static final Pattern CONCLUDE_CORRECT = Pattern.compile(
+            "故\\s*([A-D])\\s*(?:项|选项)?\\s*正确");
     private static final Pattern PAGE_NOISE = Pattern.compile(
             "^\\s*(?:\\d+\\s*/\\s*\\d+|学科网（北京）股份有限公司|www\\.zxxk\\.com|_+)\\s*$");
     /**
@@ -105,7 +120,7 @@ public class ExamQuizService {
      * @param mode      assessment（智能测评）/ ai（智能出题）：两者当前均从已校验的近十年真题池组卷，不编题
      * @param year      可选年份，2017—2026
      * @param subject   可选科目，支持模糊匹配
-     * @param count     题量，1—20，默认 10
+     * @param count     题量，1—200，默认 10
      * @param seed      可选随机种子（便于复现）
      */
     public Map<String, Object> generate(String mode, Integer year, String subject, Integer count, Long seed) {
@@ -123,7 +138,7 @@ public class ExamQuizService {
         }
         int wanted = count == null ? DEFAULT_COUNT : Math.max(1, Math.min(MAX_COUNT, count));
         // 候选池上限：题库是"只增不减"的大表，绝不能每次请求全表拉进内存。
-        // 随机取 600 条（远大于单次最多 20 题的组卷需求）再在内存里做"有解析且答案一致"的严格校验，
+        // 按目标题量的 40 倍随机取样（有上下限），再在内存里做"有解析且答案一致"的严格校验，
         // 既不牺牲出题质量，也把单次请求的行数、解析次数与内存占用都限死。
         int candidateLimit = Math.max(MIN_CANDIDATES, Math.min(MAX_CANDIDATES, wanted * 40));
         StringBuilder sql = new StringBuilder(
@@ -192,19 +207,25 @@ public class ExamQuizService {
                 parsed = parseObjective(segment, answer);
             }
             if (parsed == null) {
-                // 切不出 ABCD 的题里，有一部分是填空/简答/计算/论述这类主观题，同一套题面与参考答案照原卷抽取
-                Map<String, Object> subjective = buildSubjective(y, sub, no, stem, segment, answer, nextSegment);
-                if (subjective != null) {
-                    if (subject != null && !subject.isBlank() && !subject.trim().equals(sub)
-                            && subjective.get("sourceInfo") instanceof Map<?, ?> src) {
-                        @SuppressWarnings("unchecked")
-                        Map<String, Object> mutable = (Map<String, Object>) src;
-                        mutable.put("targetSubject", subject.trim());
+                        // 切不出 ABCD 的题里，填空/简答/计算/论述按原卷题面与参考答案照抽：
+                        // 填空有唯一短答案，能自动判分，归到客观池；其余才算主观题
+                        Map<String, Object> subjective = buildSubjective(y, sub, no, stem, segment, answer, nextSegment);
+                        if (subjective != null) {
+                            if (subject != null && !subject.isBlank() && !subject.trim().equals(sub)
+                                    && subjective.get("sourceInfo") instanceof Map<?, ?> src) {
+                                @SuppressWarnings("unchecked")
+                                Map<String, Object> mutable = (Map<String, Object>) src;
+                                mutable.put("targetSubject", subject.trim());
+                            }
+                            if ("fill".equals(subjective.get("type"))) {
+                                candidates.add(subjective);
+                            }
+                            else {
+                                subjectiveCandidates.add(subjective);
+                            }
+                        }
+                        return;
                     }
-                    subjectiveCandidates.add(subjective);
-                }
-                return;
-            }
             String fileName = y + "_北京_" + sub + ".md";
             String explanation = explanationsOf(fileName).get(no);
             if (explanation != null) {
@@ -272,7 +293,7 @@ public class ExamQuizService {
             Collections.shuffle(picked, random);
         }
 
-        int objectiveCount = (int) picked.stream().filter(q -> "single".equals(q.get("type"))).count();
+        int objectiveCount = (int) picked.stream().filter(q -> !"subjective".equals(q.get("type"))).count();
         int subjectiveCount = picked.size() - objectiveCount;
 
         boolean aiMode = "ai".equals(resolvedMode);
@@ -292,9 +313,11 @@ public class ExamQuizService {
             result.put("notice", "当前由已校验的近十年真题知识库智能组题；后续导入学习资料后将纳入出题范围。");
         }
         if (picked.size() < wanted) {
-            String notice = "该范围共 " + (candidates.size() + subjectiveCandidates.size())
-                    + " 道可组卷真题（客观 " + candidates.size() + " 道、主观 " + subjectiveCandidates.size()
-                    + " 道），已全部出卷。";
+            // 说清楚「为什么比题库总量少」：题库里还有一批题因为原卷解析与标准答案冲突、
+            // 题面残缺等原因通不过校验，这部分宁可不出，也不能出成答案错题。
+            String notice = "该范围经校验可组卷 " + (candidates.size() + subjectiveCandidates.size())
+                    + " 道（客观 " + candidates.size() + " 道、主观 " + subjectiveCandidates.size()
+                    + " 道），已全部出卷；另有部分真题因原卷解析与标准答案冲突、题面残缺未纳入。";
             result.put("notice", result.containsKey("notice") ? result.get("notice") + " " + notice : notice);
         }
         return result;
@@ -394,7 +417,27 @@ public class ExamQuizService {
         card.put("pdfUrl", "/exam/papers/" + year + "/" + urlEncode(paperSubject));
         card.put("figureStatus", "SOURCE_TEXT_ONLY");
         if (parsed != null) {
-            card.put("stemText", cleanStem(parsed.stem));
+            // 完形填空/阅读这类题的原文语境要单独放 passage，否先前端会把「【原文语境】」字样和整段材料一起当题干
+            String stemText = cleanStem(parsed.stem);
+            String passage = "";
+            if (stemText.startsWith("【原文语境】")) {
+                String body = stemText.substring("【原文语境】".length()).strip();
+                Matcher optHead = Pattern.compile("(?m)^" + no + "\\s*[.、．]\\s*A\\s*[.、．]").matcher(body);
+                int optStart = -1;
+                while (optHead.find()) {
+                    optStart = optHead.start();
+                }
+                if (optStart > 0) {
+                    passage = body.substring(0, optStart).strip();
+                    stemText = body.substring(optStart).strip();
+                }
+                else {
+                    passage = body;
+                    stemText = "";
+                }
+            }
+            card.put("passage", passage);
+            card.put("stemText", stemText);
             List<Map<String, Object>> options = new ArrayList<>(parsed.options.size());
             char label = 'A';
             for (String text : parsed.options) {
@@ -451,13 +494,26 @@ public class ExamQuizService {
         if (countOptionMarks(body) >= 3) {
             return null;
         }
+        String reference = referenceOf(answer);
+        // 答案字段被污染（抽成了整段题干）时，宁可这道题不出，也不能把题干当参考答案交给学生
+        if (reference.length() > 60 && overlapsStem(reference, body)) {
+            return null;
+        }
+        // 填空题：题干以填空横线收尾、参考答案是一个确定的短答案 → 属于能自动判分的客观题，
+        // 不能和解答题一起算「主观题」，否则北京数学卷会显示成「客观 9 / 主观 11」（真实卷面是 10 选择 + 5 填空 + 6 解答）。
+        boolean fill = isFillQuestion(body, reference);
         Map<String, Object> q = new LinkedHashMap<>();
         q.put("id", year + "-" + subject + "-" + no);
-        q.put("type", "subjective");
+        q.put("type", fill ? "fill" : "subjective");
         q.put("question", body);
         q.put("options", List.of());
         q.put("score", scoreOf(body));
-        q.put("referenceAnswer", referenceOf(answer));
+        if (fill) {
+            q.put("fillAnswer", fillAnswerOf(reference));
+            // 填空兼容多空答案的常见写法，判分时逐空比对
+            q.put("fillParts", fillPartsOf(fillAnswerOf(reference)));
+        }
+        q.put("referenceAnswer", reference);
         String analysis = analysisOf(answer);
         q.put("explanation", analysis);
         q.put("explanationSource", analysis != null ? "original" : "pending");
@@ -497,10 +553,74 @@ public class ExamQuizService {
         return m.find() ? Integer.valueOf(m.group(1)) : null;
     }
 
-    /** 参考答案：优先取「【答案】」段，没有就把整段答案压平当参考 */
+    /**
+     * 判定一道无 ABCD 选项的题是不是填空题（可自动判分）。
+     * 只有同时满足「题干以填空横线收尾」和「参考答案是短确定的答案」才算，
+     * 解答题（求证明、求取值范围并写过程）的答案通常成段，会被排除在外。
+     */
+    private static boolean isFillQuestion(String body, String reference) {
+        if (body == null || reference == null) {
+            return false;
+        }
+        String tail = body.trim();
+        boolean blankTail = tail.endsWith("_") || tail.endsWith("_.") || tail.endsWith("_。")
+                || tail.endsWith("__") || tail.endsWith("_．") || tail.endsWith("_、")
+                || tail.contains("____");
+        if (!blankTail) {
+            return false;
+        }
+        String plain = fillAnswerOf(reference);
+        if (plain.isEmpty() || plain.length() > 60) {
+            return false;
+        }
+        // 成段的论证肯定不是填空
+        return !plain.contains("证明") && !plain.contains("说明理由") && !plain.contains("综上所述");
+    }
+
+    /** 把参考答案里的说明性括注去掉，只留能比对的答案本体 */
+    private static String fillAnswerOf(String reference) {
+        if (reference == null) {
+            return "";
+        }
+        return reference
+                .replaceAll("[（(]\\s*答案不唯一[^）)]*[）)]", "")
+                .replaceAll("[（(]\\s*只需写出[^）)]*[）)]", "")
+                .replaceAll("[（(]\\s*写出[^）)]*即可[）)]", "")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+
+    /** 参考答案与题干开头重合，说明答案字段被抽成了题干（脏数据） */
+    private static boolean overlapsStem(String reference, String body) {
+        String a = reference.replaceAll("\\s+", "");
+        String b = body.replaceAll("\\s+", "");
+        if (a.isEmpty() || b.isEmpty()) {
+            return false;
+        }
+        int probe = Math.min(25, Math.min(a.length(), b.length()));
+        return probe >= 10 && a.regionMatches(0, b, 0, probe);
+    }
+
+    /** 多空题按 ①②③ / 分号 / 逗号拆成每个空的答案，单空题返回空列表 */
+    private static List<String> fillPartsOf(String fillAnswer) {
+        if (fillAnswer == null || fillAnswer.isBlank()) {
+            return List.of();
+        }
+        String[] parts = fillAnswer.split("[①②③④⑤⑥]|；|;|，|,");
+        List<String> list = new ArrayList<>();
+        for (String part : parts) {
+            String value = part.replaceAll("[（(][^）)]*[）)]", "").trim();
+            if (!value.isEmpty()) {
+                list.add(value);
+            }
+        }
+        return list.size() > 1 ? list : List.of();
+    }
+
+    /** 参考答案：优先取「【答案】」段（含「【答案解析】」写法），没有就把整段答案压平当参考 */
     private static String referenceOf(String answer) {
         String flat = collapse(answer);
-        Matcher ans = Pattern.compile("【答案】\\s*([^【]{2,400})").matcher(flat);
+        Matcher ans = Pattern.compile("【\\s*答\\s*案(?:\\s*解析)?\\s*】\\s*([^【]{1,400})").matcher(flat);
         if (ans.find()) {
             return ans.group(1).trim();
         }
@@ -553,6 +673,15 @@ public class ExamQuizService {
             if (q.isEmpty() || options.stream().anyMatch(String::isEmpty) || totalLen > 1200) {
                 continue;
             }
+            // 答案区只有「题号 + 字母」这类短格式才算有效单选答案。
+            // 实测有题目的 answer 字段被抽成了整段题干（几十上百字），
+            // 若照样按里面第一个 A-D 字母判分，学生做对也会被判错。
+            if (answer.replaceAll("\\s+", "").length() > 12) {
+                // 答案字段被抽成整段解析（2026 数学第 7 题就是这种），只认解析里明确的结论句，
+                // 不做模糊推测，避免把解析里顺带提到的干扰项字母当成答案。
+                String letter = concludedLetter(answer);
+                return letter == null ? null : new ParsedQuestion(q, options, letter);
+            }
             Matcher am = ANSWER_LETTER.matcher(answer.replace('\n', ' '));
             if (!am.find()) {
                 return null;
@@ -560,6 +689,25 @@ public class ExamQuizService {
             return new ParsedQuestion(q, options, am.group(1));
         }
         return null;
+    }
+
+    /** 从整段解析里抓「故选 X / 故 X 正确 / 答案是 X」这类明确结论，多个结论互相矛盾时宁可不判 */
+    private static String concludedLetter(String answer) {
+        String flat = answer.replace('\n', ' ');
+        String found = null;
+        for (Pattern p : new Pattern[] { CONCLUDE_STRONG, CONCLUDE_CORRECT }) {
+            Matcher m = p.matcher(flat);
+            while (m.find()) {
+                String letter = m.group(1);
+                if (found == null) {
+                    found = letter;
+                }
+                else if (!found.equals(letter)) {
+                    return null;
+                }
+            }
+        }
+        return found;
     }
 
     /** 按题号抽取原卷答案区中的【分析】/【详解】/【解答】 */
@@ -594,13 +742,24 @@ public class ExamQuizService {
             for (int i = start; i < lines.length; i++) {
                 String line = lines[i];
                 Matcher head = NUM_HEAD.matcher(line);
-                if (head.find()) {
+                Matcher bracket = BRACKET_HEAD.matcher(line);
+                Integer headNo = null;
+                int headEnd = 0;
+                if (bracket.find()) {
+                    headNo = Integer.parseInt(bracket.group(1));
+                    headEnd = bracket.end();
+                }
+                else if (head.find()) {
+                    headNo = Integer.parseInt(head.group(1));
+                    headEnd = head.end();
+                }
+                if (headNo != null) {
                     if (cur != null) {
                         res.put(cur, buf.toString().trim());
                     }
-                    cur = Integer.parseInt(head.group(1));
+                    cur = headNo;
                     buf.setLength(0);
-                    String rest = line.substring(head.end()).trim();
+                    String rest = line.substring(headEnd).trim();
                     if (!rest.isEmpty() && !rest.matches("[A-D]")) {
                         buf.append(rest);
                     }
@@ -625,9 +784,10 @@ public class ExamQuizService {
             Map<Integer, String> out = new HashMap<>();
             for (Map.Entry<Integer, String> e : res.entrySet()) {
                 String v = e.getValue();
-                if (!v.contains("【分析】") && !v.contains("【详解】") && !v.contains("【解答】")) {
+                if (v == null || v.isBlank()) {
                     continue;
                 }
+                // 有的卷解析正文不带【分析】【详解】标记，只靠中文字数区分「有解析」与「纯字母答案」
                 String body = collapse(TAG.matcher(v).replaceAll(""));
                 int chinese = 0;
                 for (char c : body.toCharArray()) {
@@ -885,13 +1045,24 @@ public class ExamQuizService {
                         parsed = parseObjective(rs.getString("stem_segment"), answer);
                     }
                     if (parsed == null) {
-                        // 口径与 generate 完全一致：主观题也要计入该范围的可用题量
-                        if (buildSubjective(y, sub, no, rs.getString("stem"), rs.getString("stem_segment"),
-                                answer, nextSegment) != null) {
-                            subjectiveMatrix.merge(sub + "|" + y, 1, Integer::sum);
-                            subjectiveTotals.merge(sub, 1, Integer::sum);
-                            for (String alias : aliasSubjectsOf(sub, y, no)) {
-                                subjectiveMatrix.merge(alias + "|" + y, 1, Integer::sum);
+                        // 口径与 generate 完全一致：填空算客观题（可自动判分），只有解答题才算主观题
+                        Map<String, Object> fallback = buildSubjective(y, sub, no, rs.getString("stem"),
+                                rs.getString("stem_segment"), answer, nextSegment);
+                        if (fallback != null) {
+                            if ("fill".equals(fallback.get("type"))) {
+                                matrix.merge(sub + "|" + y, 1, Integer::sum);
+                                subjectTotals.merge(sub, 1, Integer::sum);
+                                yearTotals.merge(y, 1, Integer::sum);
+                                for (String alias : aliasSubjectsOf(sub, y, no)) {
+                                    matrix.merge(alias + "|" + y, 1, Integer::sum);
+                                }
+                            }
+                            else {
+                                subjectiveMatrix.merge(sub + "|" + y, 1, Integer::sum);
+                                subjectiveTotals.merge(sub, 1, Integer::sum);
+                                for (String alias : aliasSubjectsOf(sub, y, no)) {
+                                    subjectiveMatrix.merge(alias + "|" + y, 1, Integer::sum);
+                                }
                             }
                         }
                         return;

@@ -40,6 +40,5 @@ jobs:
           path: '**/target/site/jacoco/index.html'
           if-no-files-found: ignore
 
-      # 说明：本仓库仅包含 Lumen 后端工程；前端用户端 / 管理端、
-      # Python 服务（OCR、政策采集）及测试资产位于仓库外，
-      # 如需纳入 CI 请先初始化 Git 仓库并调整 checkout 路径。
+      # 说明：本工作流执行后端 Maven 单元测试并生成 JaCoCo 覆盖率报告；
+      # 前端工程位于 frontend/web 与 frontend/admin，Python 旁路服务独立部署。

@@ -1,0 +1,24 @@
+:root {
+  /* 头部高度 */
+  --header-container-default-heigth: 56px;
+
+  /* 左侧侧边栏背景色 */
+  --sidebar-background-color: var(--lm-ink-50);
+  
+
+  /* 登录弹框变量 */
+  --login-dialog-width: 738px;
+  --login-dialog-height: 416px;
+  --login-dialog-padding: 0px;
+  --login-dialog-section-padding: 0px;
+  --login-dialog-border-radius: var(--lm-radius-lg);
+  --login-dialog-mode-toggle-color: var(--lm-primary);
+  --login-dialog-logo-background: #ffffff;
+  --login-dialog-logo-text-color: #191919;
+
+
+
+  /* 覆盖 element-plus 样式 */
+  --el-border-radius-base: var(--lm-radius);
+  --el-messagebox-border-radius: var(--lm-radius-lg);
+}

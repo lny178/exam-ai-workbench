@@ -29,6 +29,9 @@ public class LumenApplication {
             """;
 
     public static void main(String[] args) {
+        // 上一次调试进程没退干净会占着端口，让本次启动在初始化 70 秒后抛
+        // "Port 6039 was already in use."；先把残留实例清掉，任何启动方式都不会再撞端口
+        DevPortGuard.freeIfOccupied(DevPortGuard.resolvePort(args));
         SpringApplication application = new SpringApplication(LumenApplication.class);
         // 缓冲最近 2048 条启动步骤，/actuator/startup 可查各阶段耗时
         application.setApplicationStartup(new BufferingApplicationStartup(2048));

@@ -60,10 +60,28 @@ public class CrawlerClient {
         if (question == null || question.isBlank()) {
             return List.of();
         }
+        String encoded = URLEncoder.encode(question, StandardCharsets.UTF_8).replace("+", "%20");
+        return fetch("/articles?keyword=" + encoded + "&limit=" + limit, "政策检索「" + question + "」");
+    }
+
+    /**
+     * 取官网最近发布的政策文件。
+     *
+     * <p>用户问「今年高考政策是」这种没有具体事项的宽泛问题，全文相似度排出来的
+     * 往往是一篇不相干的招生公告（「高考」两个字哪篇都有），不如直接给最新文件，
+     * 让模型概括近期重点。</p>
+     *
+     * @param limit 最多几篇，宽泛问题给 5 篇够模型归纳了
+     * @return 按发布时间倒序；服务不可用时返回空列表
+     */
+    public List<CrawlerArticle> latest(int limit) {
+        return fetch("/articles?mode=latest&limit=" + limit, "最近政策");
+    }
+
+    private List<CrawlerArticle> fetch(String path, String logLabel) {
         try {
-            String encoded = URLEncoder.encode(question, StandardCharsets.UTF_8).replace("+", "%20");
             HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(baseUrl + "/articles?keyword=" + encoded + "&limit=" + limit))
+                    .uri(URI.create(baseUrl + path))
                     .timeout(timeout)
                     .GET()
                     .build();
@@ -71,7 +89,7 @@ public class CrawlerClient {
             HttpResponse<String> response = httpClient.send(request,
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() != 200) {
-                log.warn("政策检索服务返回 {}，按无命中处理", response.statusCode());
+                log.warn("{} 返回 {}，按无命中处理", logLabel, response.statusCode());
                 return List.of();
             }
 
@@ -89,13 +107,13 @@ public class CrawlerClient {
                         item.path("excerpt").asText(""),
                         item.path("score").asDouble(0D)));
             }
-            log.info("政策检索「{}」命中 {} 条", question, result.size());
+            log.info("{} 命中 {} 条", logLabel, result.size());
             return result;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return List.of();
         } catch (Exception e) {
-            log.warn("政策检索服务不可用：{}，按无命中处理", e.toString());
+            log.warn("{} 服务不可用：{}，按无命中处理", logLabel, e.toString());
             return List.of();
         }
     }

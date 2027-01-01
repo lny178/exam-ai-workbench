@@ -5,6 +5,7 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.constraints.*;
+import cn.dev33.satoken.annotation.SaCheckLogin;
 import cn.dev33.satoken.annotation.SaCheckPermission;
 import cn.dev33.satoken.annotation.SaMode;
 import com.lumen.common.chat.service.chat.IChatModelService;
@@ -77,8 +78,11 @@ public class ChatModelController extends BaseController {
 
     /**
      * 查询用户聊天模型列表
+     *
+     * <p>这是用户端选模型的下拉数据，登录用户都要能拿到：
+     * 之前挂着 system:model:list 管理权限，普通用户注册后一进首页就 403。</p>
      */
-    @SaCheckPermission(value = {"system:model:list", "coding:harness:use"}, mode = SaMode.OR)
+    @SaCheckLogin
     @GetMapping("/modelList")
     public R<List<ChatModelSelectVo>> modelList(ChatModelSelectQuery query) {
         ChatModelBo internalQuery = new ChatModelBo();

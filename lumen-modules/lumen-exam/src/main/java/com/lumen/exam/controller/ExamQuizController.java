@@ -1,5 +1,6 @@
 package com.lumen.exam.controller;
 
+import com.lumen.exam.chat.ExamQuizAiService;
 import com.lumen.exam.chat.ExamQuizExplainService;
 import com.lumen.exam.chat.ExamQuizService;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -21,10 +22,13 @@ import java.util.Map;
 public class ExamQuizController {
 
     private final ExamQuizService quizService;
+    private final ExamQuizAiService aiQuizService;
     private final ExamQuizExplainService explainService;
 
-    public ExamQuizController(ExamQuizService quizService, ExamQuizExplainService explainService) {
+    public ExamQuizController(ExamQuizService quizService, ExamQuizAiService aiQuizService,
+            ExamQuizExplainService explainService) {
         this.quizService = quizService;
+        this.aiQuizService = aiQuizService;
         this.explainService = explainService;
     }
 
@@ -37,6 +41,24 @@ public class ExamQuizController {
             @RequestParam(value = "seed", required = false) Long seed,
             @RequestParam(value = "types", required = false) String types) {
         return quizService.generate(mode, year, subject, count, seed, types);
+    }
+
+    /**
+     * 智能出题：AI 依据近十年真题的题型与难度原创命制新题（不是从题库抽题）。
+     * 与 /generate 返回同一套答题卡结构，前端无需区分渲染。
+     *
+     * @param difficulty mixed（默认，易中难按比例）/ easy / normal / hard
+     * @param seed       传入即「换一套」，跳过 15 分钟缓存
+     */
+    @GetMapping("/generate-ai")
+    public Map<String, Object> generateAi(
+            @RequestParam(value = "year", required = false) Integer year,
+            @RequestParam(value = "subject", required = false) String subject,
+            @RequestParam(value = "count", defaultValue = "10") Integer count,
+            @RequestParam(value = "types", required = false) String types,
+            @RequestParam(value = "difficulty", required = false) String difficulty,
+            @RequestParam(value = "seed", required = false) Long seed) {
+        return aiQuizService.generateAi(year, subject, count, types, difficulty, seed);
     }
 
     @GetMapping("/options")

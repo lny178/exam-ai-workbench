@@ -2,7 +2,29 @@
 
 ![Backend CI](https://github.com/lny178/exam-ai-workbench/actions/workflows/backend-test.yml/badge.svg)
 
-面向高考真题场景的 AI 学习工作台：**智能组卷出题、拍照判题、AI 答疑、学情评测报告与官网政策检索**一站式打通。后端基于 Java 21 / Spring Boot 3.5 构建，以 LangChain4j + RAG 混合检索驱动问答，配合 Python 独立进程承担 OCR 与政策采集，前端用户端与管理端分离部署。
+面向北京高考真题的 AI 学习与评测系统：按条件组卷出题、拍照判题、错题归档、学情评测、AI 答疑与官网政策检索。单仓库包含后端服务、用户端与管理端；后端基于 Java 21 / Spring Boot 3.5，以 LangChain4j + RAG 混合检索驱动问答，Python 独立进程承担 OCR 识别与政策采集。
+
+## 项目概览
+
+| 维度 | 内容 |
+| --- | --- |
+| 题库范围 | 2017–2026 年北京卷真题 Markdown 82 份（约 3.0 MB），含原卷答案区与解析 |
+| 学习链路 | 组卷出题 → 答题/拍照判题 → 错题归档 → 学情报告 → 单题精讲与追问 |
+| 核心能力 | 智能组卷、拍照判题（OCR）、智能评测报告、AI 答疑、政策检索、真题练习与错题本 |
+| 工程规模 | 6 个业务模块，134 个测试类（116 个纳入 `dev` 单元测试分组），JUnit 5 + JaCoCo |
+| 交付形态 | 后端 `lumen-admin`、用户端 `frontend/web`、管理端 `frontend/admin`，Python 旁路独立部署 |
+
+**能力入口一览**
+
+| 能力 | 主要接口 | 依赖 | 输出 |
+| --- | --- | --- | --- |
+| 智能组卷 | `GET /exam/quiz/generate`、`/exam/quiz/options` | 真题库、检索器 | 按年份/科目/题型抽取的题目与逐题解析 |
+| AI 单题精讲 | `POST /exam/quiz/explain`、`GET /exam/papers/{year}/{subject}` | 真题库、大模型 | 原卷答案区解析、标准答案、原卷 PDF 入口 |
+| AI 对话答疑 | `GET /exam/chat`（SSE） | Redis 会话、混合检索、大模型、政策库 | 流式回答，引用题库或官网原文 |
+| 拍照判题 | `POST /exam/page/solve`、`/exam/page/ocr`、`/exam/pdf/page` | Python OCR 旁路、题库原文 | 判分结果、逐题解析、学情数据 |
+| 评测报告 | `POST /exam/analysis` | MySQL 判分与作答记录 | 按用户/科目/年份/日期聚合的得分与薄弱科目 |
+| 真题练习与错题本 | `GET /exam/wrong-book` | MySQL、题库 | 错题列表、掌握状态、分科统计、重做入口 |
+| 知识库维护 | `POST /exam/knowledge/import`、`/exam/knowledge/reload` | 题库 Markdown | 题库导入与索引重载 |
 
 ---
 
@@ -46,25 +68,131 @@
 
 ---
 
-## 系统架构与数据流
+## 系统架构
+
+### 分层结构
+
+```mermaid
+flowchart TB
+    subgraph FE["表现层"]
+        WEB["用户端<br/>frontend/web · Vue 3 + Vite + TS"]
+        ADMIN["管理端<br/>frontend/admin · Vben Admin 5"]
+    end
+
+    subgraph GW["接入与治理层"]
+        AUTH["Sa-Token 鉴权<br/>多租户 / RBAC / 数据权限"]
+        LIMIT["限流拦截器<br/>按 IP 两级配额 · Redis 计数"]
+        SSE["SSE 流式输出<br/>SseEmitter"]
+    end
+
+    subgraph BIZ["业务应用层"]
+        EXAM["lumen-exam<br/>组卷 · 判题 · 评测 · 错题本 · 答疑"]
+        PLATFORM["平台模块<br/>lumen-system / chat / aiflow / workflow"]
+    end
+
+    subgraph AI["AI 与检索层"]
+        RETRIEVE["RAG 混合检索<br/>关键词 + 语义 · 年份/科目元数据过滤"]
+        LLM["大模型 API<br/>LangChain4j · 密钥走环境变量"]
+    end
+
+    subgraph DATA["数据层"]
+        REDIS[("Redis<br/>会话上下文 / 限流计数 / 分布式锁")]
+        MYSQL[("MySQL 8<br/>题库 / 判分记录 / 错题本 / 学情")]
+        DOCS[("题库文档<br/>82 份真题 Markdown + 原卷 PDF")]
+        POLICYDB[("政策库<br/>官网通知全文")]
+    end
+
+    subgraph SIDE["Python 旁路（独立进程）"]
+        OCR["OCR 服务<br/>试卷识别与字段抽取"]
+        CRAWLER["采集服务<br/>考试院 / 教委官网通知"]
+    end
+
+    WEB --> AUTH
+    ADMIN --> AUTH
+    AUTH --> LIMIT
+    LIMIT --> EXAM
+    LIMIT --> PLATFORM
+    EXAM --> SSE
+    SSE --> WEB
+    EXAM --> RETRIEVE
+    PLATFORM --> RETRIEVE
+    RETRIEVE --> DOCS
+    RETRIEVE --> POLICYDB
+    RETRIEVE --> LLM
+    EXAM --> REDIS
+    EXAM --> MYSQL
+    EXAM -->|"HTTP + 超时降级"| OCR
+    EXAM -->|"HTTP + 3s 超时降级"| CRAWLER
+    CRAWLER --> POLICYDB
+```
+
+### 三条核心链路
+
+**1. 智能组卷与单题精讲**
 
 ```mermaid
 flowchart LR
-    UI["用户端 / 管理端<br/>Vue 3 + Vite"] --> SEC["Sa-Token 鉴权与限流"]
-    SEC --> EXAM["lumen-exam 业务层"]
-
-    EXAM --> RAG["LangChain4j RAG<br/>关键词 + 语义混合检索"]
-    RAG --> BANK["2017-2026 北京卷<br/>82 份真题 Markdown"]
-    RAG --> LLM["大模型 API<br/>密钥走环境变量"]
-    EXAM --> SSE["SSE 流式输出"] --> UI
-
-    EXAM --> REDIS[("Redis<br/>会话记忆")]
-    EXAM --> MYSQL[("MySQL<br/>判分记录 / 错题本 / 学情")]
-    EXAM -->|"HTTP + 超时降级"| OCR["Python OCR 旁路<br/>识别与结构化抽取"]
-    EXAM -->|"HTTP + 3s 超时降级"| POLICY["Python 采集旁路<br/>官网政策通知"]
+    A["用户选择年份 / 科目 / 题型 / 题量"] --> B["GET /exam/quiz/generate"]
+    B --> C["JdbcTemplate 查询题库表"]
+    C --> D["按原卷答案区提取解析<br/>清洗题号 / 选项 / 水印 / 页脚"]
+    D --> E["结构化题目与解析<br/>对齐答题卡片输出"]
+    E --> F["练习交卷 → 错题归档"]
 ```
 
-**可核实规模**：2017–2026 北京卷真题 Markdown 82 份（约 3.0 MB）、134 个测试类（其中 116 个带 `dev` 标签纳入单元测试分组）、6 个业务模块。
+**2. 拍照判题与学情报告**
+
+```mermaid
+flowchart LR
+    A["上传作答照片 / PDF"] --> B["Python OCR 识别"]
+    B --> C["Java 正则抽取<br/>年份 / 科目 / 题号 / 手写答案"]
+    C --> D["回题库原文校对标准答案"]
+    D --> E["OCR 失败 → 降级多模态链路"]
+    D --> F["判分结果落 MySQL"]
+    F --> G["/exam/analysis 聚合<br/>得分 / 失分分布 / 薄弱科目"]
+    F --> H["错题自动归档"]
+```
+
+**3. 政策问答（先检索、再生成）**
+
+```mermaid
+flowchart LR
+    A["用户提问"] --> B["关键词 + 语义混合检索"]
+    B --> C{"命中真题或官网原文?"}
+    C -->|"是"| D["引用原文注入上下文"]
+    C -->|"否"| E["返回「未收录」或拒答"]
+    D --> F["SSE 流式返回回答"]
+    F --> G["最近 12 条上下文存 Redis"]
+```
+
+### 模块职责与代码入口
+
+| 层 / 模块 | 职责 | 关键入口 |
+| --- | --- | --- |
+| `lumen-admin` | 启动模块，聚合业务模块，监听 `6039` | `LumenAdminApplication` |
+| `lumen-common-*` | 统一响应、全局异常、鉴权注解、多租户 SQL 注入、缓存与分布式锁、SSE 封装 | `lumen-common-core` / `web` / `security` / `mybatis` / `redis` / `sse` |
+| `lumen-system` | 用户、角色、菜单、租户、字典 | RBAC 与数据权限相关服务 |
+| `lumen-chat` | 对话、模型接入、知识库、多模态 OCR | 模型适配器与知识检索服务 |
+| `lumen-exam/chat` | 智能组卷、AI 答疑、流式输出 | `ExamQuizService`、`ExamChatController`、`ExamChatMemory` |
+| `lumen-exam/ai/rag` | 年份/科目元数据过滤、中文关键词与语义混合检索、试卷解析切分 | `BeijingExamKeywordContentRetriever`、`BeijingExamHybridContentRetriever` |
+| `lumen-exam/ocr` | 拍照识别与结构化抽取 | `ExamPageOcrService`、`ExamPageController` |
+| `lumen-exam/analysis` | 判分记录与学情统计 | `ExamAnalysisService`、`ExamAnalysisController` |
+| `lumen-exam/wrongbook` | 错题归档、掌握状态与分科统计 | `ExamWrongBookController` |
+| `lumen-exam/crawler` | 官网政策检索客户端 | `CrawlerClient`（3s 超时降级） |
+| `lumen-exam/web` | 访问限流与客户端标识 | `ExamRateLimitInterceptor` |
+| `lumen-aiflow` / `lumen-workflow` | AI 工作流编排、审批流 | 流程定义与执行服务 |
+| `lumen-extend` | 监控台、分布式任务调度 | `lumen-monitor-admin`、`lumen-snailjob-server` |
+| `frontend/web` | 用户端：首页、组卷、练习、拍题判分、错题本、学情 | `frontend/web/src` |
+| `frontend/admin` | 管理端：系统管理、题库与学情统计、模型与知识库配置 | `frontend/admin/apps/web-antd/src` |
+
+### 部署形态
+
+| 组件 | 默认地址 / 端口 | 说明 |
+| --- | --- | --- |
+| 后端服务 | `http://localhost:6039` | 健康检查 `/actuator/health` |
+| 用户端 | `http://localhost:5173` | Vite 开发服务，对接后端 `6039` |
+| 管理端 | `http://localhost:5666` | Vben Admin 5 开发服务（`VITE_PORT=5666`），对接后端 `6039` |
+| MySQL / Redis | 按 `application-dev.yml` 配置 | 默认本地实例 |
+| Python OCR / 采集旁路 | `127.0.0.1:8001` 等 | 独立进程；不可用时 HTTP 超时降级，主链路不受影响 |
 
 ---
 
@@ -152,7 +280,7 @@ flowchart LR
 ## 模块划分
 
 ```
-lumen-ai-main
+exam-ai-workbench
 ├── lumen-admin                 启动模块，聚合所有业务模块
 ├── lumen-common                基础设施
 │   ├── lumen-common-core       通用工具、异常、统一响应
@@ -175,9 +303,12 @@ lumen-ai-main
 │   │   └── web                 访问限流与客户端标识
 │   ├── lumen-aiflow            AI 工作流编排
 │   └── lumen-workflow          审批流
-└── lumen-extend
-    ├── lumen-monitor-admin     监控台
-    └── lumen-snailjob-server   分布式任务调度
+├── lumen-extend
+│   ├── lumen-monitor-admin     监控台
+│   └── lumen-snailjob-server   分布式任务调度
+└── frontend                    前端工程
+    ├── web                     用户端：Vue 3 + Vite + TypeScript
+    └── admin                   管理端：Vben Admin 5
 ```
 
 ---
@@ -220,16 +351,16 @@ java -jar lumen-admin/target/lumen-admin.jar --spring.profiles.active=dev
 
 **4. 前端工程**
 
-- 用户端（Vue 3 + Vite + TypeScript）：https://github.com/lny178/exam-ai-web
-- 管理端（Vben Admin 5）：https://github.com/lny178/exam-ai-admin
+前端位于本仓库 `frontend/` 下，两端独立安装与启动，默认对接后端 `6039` 端口：
 
-本仓库仅包含后端服务与题库资源，需分别启动前端工程后对接上述后端端口。
+```bash
+cd frontend/web && pnpm install && pnpm dev
+cd frontend/admin && pnpm install && pnpm dev:antd
+```
 
 默认账号 `admin / admin123`，租户 `000000`（仅用于本地演示，部署时请修改）。
 
 **本地复现边界**（本仓库不含以下组件，运行完整链路需自备）：
-
-- **前端工程**：用户端与管理端为独立仓库，需分别启动后对接后端 `6039` 端口。
 - **Python 旁路服务**：OCR 识别与官网政策采集为独立进程，默认连接 `127.0.0.1:8001` 等本机地址；未启动时主链路自动降级，不影响真题问答与组卷。
 - **真题数据导入**：`docs/script/sql/lumen-ai.sql` 为表结构脚本，真题内容来自 `lumen-modules/lumen-exam/src/main/resources/docs/` 下的 82 份 Markdown，需通过项目内导入流程写入题库表后使用。
 - **模型与第三方密钥**：统一通过环境变量注入，配置文件不含明文凭据；未配置大模型时仅可运行不依赖外部模型的单元测试。
@@ -241,6 +372,3 @@ java -jar lumen-admin/target/lumen-admin.jar --spring.profiles.active=dev
 - 后端接口统一 `/{模块}/{资源}` 前缀，响应体固定 `{ code, msg, data }`
 - 前端请求封装在 `src/api`，页面不直接调 axios
 - 颜色、圆角、阴影只在 `src/styles/tokens.scss` 定义，组件里不写死色值
-
----
-

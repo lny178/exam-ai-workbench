@@ -23,8 +23,11 @@ import org.springframework.stereotype.Service;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -64,6 +67,17 @@ public class ExamChatService {
         "报名|志愿|录取|分数线|投档|提档|批次|征集|调剂|退档|招生|体检|加分|"
             + "选科|赋分|一分一段|位次|强基|专项计划|艺术类|体育类|外语口试|口语考试|"
             + "学籍|户籍|复读|往届|应届|考试安排|考试时间|政策");
+
+    /**
+     * 全文检索分数的强弱分界（MySQL ngram 模式下的相关度值）。
+     * 具体事项（「2026 北京高考报名时间」）能到 10 分以上；
+     * 泛泛一句「今年高考政策是？」只有 3 分上下，排第一的常是不相干的招生公告。
+     * 低于这条线就改用「最近发布的政策文件」，让模型按时间维度归纳。
+     */
+    private static final double POLICY_WEAK_SCORE = 5.0;
+
+    /** 泛政策问题最多喂几篇给模型 */
+    private static final int POLICY_LATEST_LIMIT = 5;
 
     /** SSE 事件出口：eventName 为 null 表示默认消息事件（token 流） */
     public interface EventSink {
@@ -211,60 +225,93 @@ public class ExamChatService {
         }
     }
 
-    private void streamWithRag(String key, String input, boolean withHistory, EventSink sink) {
-        List<Content> hits = retrieveQuietly(input);
+    /** 最新政策排在检索命中前面，按 id 去重，最多留 {@link #POLICY_LATEST_LIMIT} 篇给模型 */
+    private static List<CrawlerArticle> mergePolicyArticles(List<CrawlerArticle> latest,
+                                                            List<CrawlerArticle> hits) {
+        Map<Long, CrawlerArticle> merged = new LinkedHashMap<>();
+        for (CrawlerArticle article : latest) {
+            merged.putIfAbsent(article.id(), article);
+        }
+        for (CrawlerArticle article : hits) {
+            merged.putIfAbsent(article.id(), article);
+        }
+        return merged.values().stream().limit(POLICY_LATEST_LIMIT).toList();
+    }
 
+    /**
+     * 把官网原文和作答要求拼成一条用户消息。
+     *
+     * @param broad true 表示用户问的是整体政策（没有具体事项），要模型先归纳近期重点
+     */
+    private static String policyPromptOf(String input, List<CrawlerArticle> policies, boolean broad) {
+        StringBuilder prompt = new StringBuilder(input)
+                .append("\n\n（只输出最终答复。不要复述下面的提示内容，不要写「用户问的是」「检索到的文件」「策略如下」"
+                        + "「回答结构」这类分析过程，第一句话就是给用户看的结论。）\n\n【官网政策原文】\n");
+        for (CrawlerArticle article : policies) {
+            prompt.append("《").append(article.title()).append("》");
+            if (article.publishDate() != null && !article.publishDate().isBlank()) {
+                prompt.append("（").append(article.publishDate()).append(" 发布）");
+            }
+            prompt.append("\n").append(article.excerpt()).append("\n\n");
+        }
+        prompt.append("（系统提示：当前日期是 ").append(LocalDate.now()).append("。")
+                .append("以上是北京教育考试院 / 北京市教育委员会官网的通知原文，"
+                        + "用户问的是政策类问题，不是某道具体题目。请依据这些官方文件直接作答，"
+                        + "引用时点明文件标题和发布日期，文件里没写的时间、条件、流程一律不要编。");
+        if (broad) {
+            prompt.append("用户问的是整体政策方向，不是某个具体事项：请先概括这批文件反映的近期重点"
+                    + "（如报名与考试安排、录取批次、照顾政策），再点出 2—3 条关键时间或条件，"
+                    + "每条都用「文件标题 + 发布日期」标明出处；不要把某一份文件的内容当成全部政策。");
+            prompt.append("另外注意年份对应关系：官网在高考前一年秋天发布的文件是面向下一届考生的，"
+                    + "标题里的年份指他们参加高考的那一年。如果文件对应的是下一届、而用户口中的「今年」指刚考完的那一届，"
+                    + "要先用一句话说明这个差别，再回答，不要把两届混在一起。");
+        }
+        prompt.append("如果这些文件没有覆盖用户问的点，就如实说明「官网近期通知里没查到这一条」，"
+                + "并建议以官网公布为准。）");
+        return prompt.toString();
+    }
+
+    private void streamWithRag(String key, String input, boolean withHistory, EventSink sink) {
         // 政策类问题优先查官网通知。真题库只收试卷和题目，问「报名时间」「录取批次」这类
         // 必然检不到准确信息；即使题库因为「北京」「高考」等词误命中真题片段，也不能拿不相关
         // 的真题凑答案，先让考试院官网原文说话，查不到再回落到普通流程。
+        // 放在题库检索之前还有一个原因：政策问题不需要跑一遍真题检索，省掉那 1 秒左右。
         if (properties.isRequireEvidence() && POLICY_QUESTION.matcher(input).find()) {
             List<CrawlerArticle> policies = crawlerClient.search(input, 3);
-            if (!policies.isEmpty()) {
-                StringBuilder policyPrompt = new StringBuilder(input).append("\n\n【官网政策原文】\n");
-                for (CrawlerArticle article : policies) {
-                    policyPrompt.append("《").append(article.title()).append("》");
-                    if (article.publishDate() != null && !article.publishDate().isBlank()) {
-                        policyPrompt.append("（").append(article.publishDate()).append(" 发布）");
-                    }
-                    policyPrompt.append("\n").append(article.excerpt()).append("\n\n");
+            // 泛泛一句「今年高考政策是」在 ngram 下只有 3 分左右，排第一的常是不相干的招生公告；
+            // 这种问句改成按发布时间取最近的政策文件，让模型按时间线归纳近期重点。
+            boolean broad = policies.stream().mapToDouble(CrawlerArticle::score).max().orElse(0D)
+                    < POLICY_WEAK_SCORE;
+            if (broad) {
+                List<CrawlerArticle> latest = crawlerClient.latest(POLICY_LATEST_LIMIT);
+                if (!latest.isEmpty()) {
+                    policies = mergePolicyArticles(latest, policies);
                 }
-                policyPrompt.append("（系统提示：以上是北京教育考试院 / 北京市教育委员会官网的通知原文，"
-                        + "用户问的是政策类问题，不是某道具体题目。请依据这些官方文件直接作答，"
-                        + "引用时点明文件标题和发布日期，文件里没写的时间、条件、流程一律不要编。"
-                        + "如果这些文件没有覆盖用户问的点，就如实说明「官网近期通知里没查到这一条」，并建议以官网公布为准。）");
+            }
+            if (!policies.isEmpty()) {
                 List<ChatMessage> messages = new ArrayList<>();
                 messages.add(SystemMessage.from(systemPrompt));
                 if (withHistory) {
                     messages.addAll(snapshotHistory(key));
                 }
-                messages.add(UserMessage.from(policyPrompt.toString()));
+                messages.add(UserMessage.from(policyPromptOf(input, policies, broad)));
                 runStreamer(key, messages, UserMessage.from(input), sink);
                 return;
             }
         }
 
+        List<Content> hits = retrieveQuietly(input);
+
         // 明确指向"某年某科某题"、题库和政策库都没有依据时直接拒答，避免编造。
         if (hits.isEmpty() && properties.isRequireEvidence() && SPECIFIC_EXAM_QUESTION.matcher(input).find()) {
             List<CrawlerArticle> policies = crawlerClient.search(input, 3);
             if (!policies.isEmpty()) {
-                StringBuilder policyPrompt = new StringBuilder(input).append("\n\n【官网政策原文】\n");
-                for (CrawlerArticle article : policies) {
-                    policyPrompt.append("《").append(article.title()).append("》");
-                    if (article.publishDate() != null && !article.publishDate().isBlank()) {
-                        policyPrompt.append("（").append(article.publishDate()).append(" 发布）");
-                    }
-                    policyPrompt.append("\n").append(article.excerpt()).append("\n\n");
-                }
-                policyPrompt.append("（系统提示：以上是北京教育考试院 / 北京市教育委员会官网的通知原文，"
-                        + "用户问的是政策类问题，不是某道具体题目。请依据这些官方文件直接作答，"
-                        + "引用时点明文件标题和发布日期，文件里没写的时间、条件、流程一律不要编。"
-                        + "如果这些文件没有覆盖用户问的点，就如实说明「官网近期通知里没查到这一条」，并建议以官网公布为准。）");
                 List<ChatMessage> messages = new ArrayList<>();
                 messages.add(SystemMessage.from(systemPrompt));
                 if (withHistory) {
                     messages.addAll(snapshotHistory(key));
                 }
-                messages.add(UserMessage.from(policyPrompt.toString()));
+                messages.add(UserMessage.from(policyPromptOf(input, policies, false)));
                 runStreamer(key, messages, UserMessage.from(input), sink);
                 return;
             }

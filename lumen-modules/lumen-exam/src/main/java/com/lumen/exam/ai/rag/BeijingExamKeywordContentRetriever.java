@@ -597,7 +597,8 @@ public class BeijingExamKeywordContentRetriever implements ContentRetriever {
                 }
             }
         }
-        int now = LocalDate.now().getYear();
+        // 相对年份锚定到题库最新收录年份，跨年后「今年」仍指向最近一份已收录试卷
+        int now = Math.min(LocalDate.now().getYear(), MAX_YEAR);
         // 相对年份区间：近 N 年 → 展开成具体年份集合（不加约束时再靠关键词打分兜底）
         boolean rangeAsked = true;
         if (q.contains("近十年") || q.contains("最近十年") || q.contains("历年") || q.contains("最近几年") || q.contains("近几年")) {

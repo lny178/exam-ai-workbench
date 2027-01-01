@@ -119,7 +119,7 @@ class BeijingExamKeywordContentRetrieverTest {
     void recentFiveYearsFilter() {
         List<Content> contents = retrieve("北京卷近五年函数与导数有哪些常见考法？");
         assertFalse(contents.isEmpty());
-        int now = java.time.LocalDate.now().getYear();
+        int now = Math.min(java.time.LocalDate.now().getYear(), BeijingExamKeywordContentRetriever.MAX_YEAR_VALUE);
         for (Content c : contents) {
             String fileName = c.textSegment().metadata().getString("file_name");
             int year = Integer.parseInt(fileName.substring(0, 4));
